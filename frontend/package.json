@@ -1,0 +1,25 @@
+{
+  "name": "my-tools-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "naive-ui": "^2.38.1",
+    "vue": "^3.4.21",
+    "vue-router": "^4.3.0",
+    "@vicons/ionicons5": "^0.12.0",
+    "vue-json-pretty": "^2.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.24",
+    "@vitejs/plugin-vue": "^5.0.4",
+    "typescript": "^5.2.2",
+    "vite": "^5.1.4",
+    "vue-tsc": "^2.0.29"
+  }
+}
