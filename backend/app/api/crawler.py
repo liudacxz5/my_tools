@@ -33,7 +33,7 @@ def check_crawler_enabled(func):
 @check_crawler_enabled
 async def start_crawler(request: CrawlerRequest, background_tasks: BackgroundTasks):
     """
-    启动爬虫任务 (无需 Celery/Redis)
+    启动爬虫任务 (使用 FastAPI BackgroundTasks)
     """
     # 1. 生成任务 ID
     task_id = create_task()

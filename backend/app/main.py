@@ -31,6 +31,8 @@ from backend.app.api.users import router as users_router
 from backend.app.api.links import router as links_router
 # [新增] 引入万代模型详情路由
 from backend.app.api.bandai import router as bandai_router
+# [新增] 引入小游戏路由
+from backend.app.api.games import router as games_router
 
 # [新增] 生命周期管理
 @asynccontextmanager
@@ -70,6 +72,8 @@ app.include_router(gallery_router, prefix="/api/gallery", tags=["Gallery"])
 app.include_router(gallery_content_router, prefix="/api/gallery", tags=["Gallery-Content"])
 # [新增] 注册 60s 新闻路由
 app.include_router(news60s_router, prefix="/api/news60s", tags=["News60s"])
+# [新增] 注册小游戏路由
+app.include_router(games_router, prefix="/api/games", tags=["Games"])
 
 @app.get("/api/health")
 async def health_check():
@@ -104,5 +108,6 @@ if __name__ == "__main__":
         host="0.0.0.0",
         port=settings.SERVER_PORT,
         reload=settings.SERVER_RELOAD,
+        reload_dirs=["backend/app"],  # 只监控 app 目录
         app_dir=ROOT_DIR
     )

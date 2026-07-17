@@ -67,7 +67,7 @@ class Settings(BaseSettings):
     # Database (默认 SQLite)
     DATABASE_URL: str
 
-    # Redis (用于 Celery)
+    # Redis URL (预留)
     REDIS_URL: str
 
     # minio

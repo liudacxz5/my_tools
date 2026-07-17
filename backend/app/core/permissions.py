@@ -11,11 +11,12 @@ ROLE_GUEST = "guest"
 # Value: 允许访问的角色列表
 # 注意：superuser 默认拥有所有权限，不需要在这里显式列出
 RESOURCE_PERMISSIONS: Dict[str, List[str]] = {
-    "gallery": [ROLE_ADMIN],      # 图库：仅限管理员
+    "gallery": [ROLE_ADMIN, ROLE_USER],  # 图库：管理员和普通用户
     "crawler": [ROLE_ADMIN],      # 爬虫：仅限管理员
     "upload": [ROLE_ADMIN],       # 上传：仅限管理员
     "tools": [ROLE_ADMIN, ROLE_USER], # 工具：管理员和普通用户
     "news60s": [ROLE_ADMIN, ROLE_USER, ROLE_GUEST], # 新闻：所有人
+    "games": [ROLE_ADMIN, ROLE_USER], # 小游戏：管理员和普通用户
 }
 
 def check_permission(user_role: str, resource: str) -> bool:
