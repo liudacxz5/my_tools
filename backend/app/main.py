@@ -1,7 +1,8 @@
 # 脚本路径: backend/app/main.py
+# 说明: 本文件只负责组装 FastAPI 应用，启动入口见项目根目录的 run.py
+#       启动方式（在项目根目录执行）: python run.py
 import os
 import sys
-import uvicorn
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -101,13 +102,3 @@ async def serve_frontend(full_path: str):
     if os.path.exists(index_file):
         return FileResponse(index_file)
     return {"message": "Frontend not built yet. Run `npm run build`"}
-
-if __name__ == "__main__":
-    uvicorn.run(
-        "backend.app.main:app",
-        host="0.0.0.0",
-        port=settings.SERVER_PORT,
-        reload=settings.SERVER_RELOAD,
-        reload_dirs=["backend/app"],  # 只监控 app 目录
-        app_dir=ROOT_DIR
-    )

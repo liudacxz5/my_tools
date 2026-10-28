@@ -12,6 +12,9 @@ from pydantic import BaseModel
 
 from backend.app.api.deps import get_current_user
 from backend.app.models.user import User
+from backend.app.services.doudizhu_ai import (
+    is_ai_player, try_ai_turn, ai_bid_score,
+)
 
 router = APIRouter()
 
@@ -23,6 +26,7 @@ class RoomPlayer(BaseModel):
     username: str
     ready: bool = False
     joined_at: str = ""
+    is_ai: bool = False
 
 class RoomDetailResponse(BaseModel):
     id: str
@@ -265,6 +269,11 @@ def _get_game_state(room: dict, username: str) -> dict:
             p["username"]: len(gs["hands"].get(p["username"], []))
             for p in room["players"] if p["username"] != username
         },
+        # 玩家 AI 标记
+        "player_is_ai": {
+            p["username"]: p.get("is_ai", False)
+            for p in room["players"]
+        },
         # 是否当前玩家的回合
         "is_my_turn": gs.get("current_player") == username,
         "is_bidding": gs.get("phase") == "bidding" and gs.get("current_bidder") == username,
@@ -285,6 +294,29 @@ def list_rooms(current_user: User = Depends(get_current_user)):
             if room["status"] == "waiting":
                 result.append(_room_to_response(room))
         return result
+
+
+@router.post("/rooms/{room_id}/add-ai")
+def add_ai_player(room_id: str, current_user: User = Depends(get_current_user)):
+    """向房间添加电脑玩家"""
+    with rooms_lock:
+        room = rooms_db.get(room_id)
+        if not room:
+            raise HTTPException(status_code=404, detail="房间不存在")
+        if room["status"] != "waiting":
+            raise HTTPException(status_code=400, detail="游戏已开始")
+        if room["host"] != current_user.username:
+            raise HTTPException(status_code=403, detail="只有房主才能添加电脑")
+        if len(room["players"]) >= MAX_PLAYERS:
+            raise HTTPException(status_code=400, detail="房间已满")
+        # 生成唯一 AI 名称
+        existing_ai = sum(1 for p in room["players"] if p.get("is_ai"))
+        ai_name = f"AI_{existing_ai + 1}"
+        room["players"].append({
+            "username": ai_name, "ready": True, "is_ai": True,
+            "joined_at": datetime.now().isoformat()
+        })
+        return _room_to_response(room)
 
 
 @router.post("/rooms", response_model=RoomDetailResponse)
@@ -378,7 +410,7 @@ def start_game(room_id: str, current_user: User = Depends(get_current_user)):
         if room["status"] != "waiting":
             raise HTTPException(status_code=400, detail="游戏已经开始或已结束")
         if len(room["players"]) < MAX_PLAYERS:
-            raise HTTPException(status_code=400, detail=f"需要 {MAX_PLAYERS} 人才能开始")
+            raise HTTPException(status_code=400, detail=f"需要 {MAX_PLAYERS} 人才能开始，请先添加电脑玩家")
         if not all(p["ready"] for p in room["players"]):
             raise HTTPException(status_code=400, detail="还有玩家未准备就绪")
 
@@ -408,6 +440,15 @@ def start_game(room_id: str, current_user: User = Depends(get_current_user)):
             "winner": "",
             "player_order": player_names,
         }
+
+        # 自动触发 AI 叫地主 (循环直到轮到真人)
+        gs = room["game_state"]
+        while room["status"] == "playing" and gs["phase"] == "bidding" and is_ai_player(gs["current_bidder"]):
+            try_ai_turn(room, gs)
+        # 自动触发 AI 出牌 (如果地主是 AI)
+        if room["status"] == "playing" and gs["phase"] == "playing" and is_ai_player(gs["current_player"]):
+            try_ai_turn(room, gs)
+
         return _room_to_response(room)
 
 
@@ -441,6 +482,10 @@ def bid_landlord(room_id: str, req: BidRequest, current_user: User = Depends(get
         if req.score == 3:
             gs["landlord"] = current_user.username
             _finish_bidding(room, gs)
+            # 如果地主是 AI，触发 AI 出牌
+            if gs["phase"] == "playing":
+                while room["status"] == "playing" and gs["phase"] == "playing" and is_ai_player(gs["current_player"]):
+                    try_ai_turn(room, gs)
             return _get_game_state(room, current_user.username)
 
         # 三个人都叫过了
@@ -452,11 +497,23 @@ def bid_landlord(room_id: str, req: BidRequest, current_user: User = Depends(get
             best_player = max(gs["bid_scores"], key=lambda k: gs["bid_scores"][k])
             gs["landlord"] = best_player
             _finish_bidding(room, gs)
+            # 如果地主是 AI，触发 AI 出牌
+            if gs["phase"] == "playing":
+                while room["status"] == "playing" and gs["phase"] == "playing" and is_ai_player(gs["current_player"]):
+                    try_ai_turn(room, gs)
             return _get_game_state(room, current_user.username)
 
         # 轮转下一个叫牌人
         next_idx = (cur_idx + 1) % 3
         gs["current_bidder"] = player_names[next_idx]
+
+        # 如果下一个是 AI，自动叫
+        while room["status"] == "playing" and gs["phase"] == "bidding" and is_ai_player(gs["current_bidder"]):
+            try_ai_turn(room, gs)
+        # 叫地主结束后，如果轮到 AI 出牌
+        if room["status"] == "playing" and gs["phase"] == "playing" and is_ai_player(gs["current_player"]):
+            try_ai_turn(room, gs)
+
         return _get_game_state(room, current_user.username)
 
 
@@ -475,7 +532,8 @@ def _reset_game(room: dict):
     room["status"] = "waiting"
     room["game_state"] = None
     for p in room["players"]:
-        p["ready"] = False
+        if not p.get("is_ai"):
+            p["ready"] = False
     return {"phase": "reset", "message": "无人叫地主，游戏重新开始，请重新准备"}
 
 
@@ -542,6 +600,13 @@ def play_cards(room_id: str, req: PlayRequest, current_user: User = Depends(get_
 
         # 轮到下一个
         _next_player(room, gs, current_user.username)
+
+        # 如果下一个是 AI，自动出牌
+        while room["status"] == "playing" and gs["phase"] == "playing" and is_ai_player(gs["current_player"]):
+            try_ai_turn(room, gs)
+            if gs["phase"] == "finished":
+                break
+
         return _get_game_state(room, current_user.username)
 
 
@@ -564,6 +629,13 @@ def pass_turn(room_id: str, current_user: User = Depends(get_current_user)):
 
         gs["pass_count"] += 1
         _next_player(room, gs, current_user.username)
+
+        # 如果下一个是 AI，自动出牌
+        while room["status"] == "playing" and gs["phase"] == "playing" and is_ai_player(gs["current_player"]):
+            try_ai_turn(room, gs)
+            if gs["phase"] == "finished":
+                break
+
         return _get_game_state(room, current_user.username)
 
 

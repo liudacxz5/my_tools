@@ -26,9 +26,11 @@ def get_current_user(
         )
         token_data = TokenData(**payload)
     except (JWTError, ValidationError):
+        # 凭据无效/过期应返回 401，而不是 403
         raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
+            status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
         )
     user = user_crud.get_by_username(session, username=token_data.sub)
     if not user:
